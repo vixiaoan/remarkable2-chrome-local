@@ -1,0 +1,307 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>reMarkable Local Sync</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #202124;
+      background: #f6f7f7;
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    main {
+      width: min(860px, calc(100% - 32px));
+      margin: 36px auto;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 28px;
+      letter-spacing: 0;
+    }
+    .subtitle {
+      margin: 0 0 24px;
+      color: #5f6368;
+    }
+    section {
+      margin: 0 0 18px;
+      padding: 18px;
+      border: 1px solid #dde1e3;
+      border-radius: 8px;
+      background: #fff;
+    }
+    h2 {
+      margin: 0 0 14px;
+      font-size: 17px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    label {
+      display: grid;
+      gap: 6px;
+      color: #3f454a;
+      font-weight: 600;
+    }
+    input[type="text"],
+    input[type="password"] {
+      width: 100%;
+      height: 38px;
+      padding: 7px 10px;
+      border: 1px solid #c9d0d4;
+      border-radius: 6px;
+      color: #202124;
+      background: #fff;
+      font: inherit;
+      font-weight: 400;
+    }
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 14px;
+      font-weight: 600;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 16px;
+    }
+    button {
+      height: 36px;
+      padding: 0 14px;
+      border: 1px solid #111827;
+      border-radius: 6px;
+      color: #fff;
+      background: #111827;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button.secondary {
+      color: #111827;
+      background: #fff;
+    }
+    button:disabled {
+      cursor: default;
+      opacity: .55;
+    }
+    pre {
+      min-height: 46px;
+      margin: 0;
+      padding: 12px;
+      border-radius: 6px;
+      color: #263238;
+      background: #edf1f2;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .ok {
+      color: #027a48;
+    }
+    .error {
+      color: #b42318;
+    }
+    @media (max-width: 680px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>reMarkable Local Sync</h1>
+    <p class="subtitle">Local Chrome to reMarkable sender</p>
+
+    <section>
+      <h2>Configuration</h2>
+      <div class="grid">
+        <label>
+          Host
+          <input id="host" type="text" autocomplete="off">
+        </label>
+        <label>
+          User
+          <input id="user" type="text" autocomplete="off">
+        </label>
+        <label>
+          Target folder
+          <input id="targetFolderName" type="text" autocomplete="off">
+        </label>
+        <label>
+          xochitl path
+          <input id="remoteXochitlPath" type="text" autocomplete="off">
+        </label>
+        <label>
+          Root password
+          <input id="password" type="password" autocomplete="new-password" placeholder="Not saved to config">
+        </label>
+        <label>
+          Config file
+          <input id="configPath" type="text" readonly>
+        </label>
+      </div>
+      <label class="check">
+        <input id="restartXochitl" type="checkbox">
+        Restart xochitl after upload
+      </label>
+      <div class="actions">
+        <button id="save">Save</button>
+        <button id="savePassword" class="secondary">Use password</button>
+        <button id="reload" class="secondary">Reload</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Device</h2>
+      <div class="actions">
+        <button id="testConnection">Test SSH connection</button>
+        <button id="sendTest" class="secondary">Send test document</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Status</h2>
+      <pre id="status">Loading...</pre>
+    </section>
+  </main>
+
+  <script>
+    const fields = {
+      host: document.getElementById("host"),
+      user: document.getElementById("user"),
+      targetFolderName: document.getElementById("targetFolderName"),
+      remoteXochitlPath: document.getElementById("remoteXochitlPath"),
+      configPath: document.getElementById("configPath"),
+      password: document.getElementById("password"),
+      restartXochitl: document.getElementById("restartXochitl")
+    };
+    const statusEl = document.getElementById("status");
+
+    function setStatus(message, type = "") {
+      statusEl.textContent = message;
+      statusEl.className = type;
+    }
+
+    function setBusy(button, busy) {
+      button.disabled = busy;
+    }
+
+    async function request(path, options = {}) {
+      const response = await fetch(path, options);
+      const data = await response.json();
+      if (!response.ok || data.ok === false) {
+        throw new Error(data.error || "Request failed");
+      }
+      return data;
+    }
+
+    async function loadConfig() {
+      const config = await request("/config");
+      fields.host.value = config.host || "";
+      fields.user.value = config.user || "";
+      fields.targetFolderName.value = config.targetFolderName || "";
+      fields.remoteXochitlPath.value = config.remoteXochitlPath || "";
+      fields.configPath.value = config.configPath || "";
+      fields.password.placeholder = config.hasPassword ? "Password set for this server session" : "Not saved to config";
+      fields.restartXochitl.checked = Boolean(config.restartXochitl);
+      setStatus("Service is running.", "ok");
+    }
+
+    document.getElementById("save").addEventListener("click", async (event) => {
+      setBusy(event.currentTarget, true);
+      try {
+        const data = await request("/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            host: fields.host.value,
+            user: fields.user.value,
+            targetFolderName: fields.targetFolderName.value,
+            remoteXochitlPath: fields.remoteXochitlPath.value,
+            restartXochitl: fields.restartXochitl.checked
+          })
+        });
+        setStatus(`Saved.\n${JSON.stringify(data.config, null, 2)}`, "ok");
+      } catch (error) {
+        setStatus(error.message, "error");
+      } finally {
+        setBusy(event.currentTarget, false);
+      }
+    });
+
+    document.getElementById("reload").addEventListener("click", () => {
+      loadConfig().catch((error) => setStatus(error.message, "error"));
+    });
+
+    document.getElementById("savePassword").addEventListener("click", async (event) => {
+      setBusy(event.currentTarget, true);
+      try {
+        await savePasswordField();
+      } catch (error) {
+        setStatus(error.message, "error");
+      } finally {
+        setBusy(event.currentTarget, false);
+      }
+    });
+
+    async function savePasswordField() {
+      const data = await request("/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: fields.password.value })
+      });
+      fields.password.value = "";
+      fields.password.placeholder = data.hasPassword ? "Password set for this server session" : "Not saved to config";
+      setStatus(data.hasPassword ? "Password is set for this server session." : "Password cleared.", "ok");
+      return data;
+    }
+
+    async function useTypedPasswordIfPresent() {
+      if (fields.password.value) {
+        await savePasswordField();
+      }
+    }
+
+    document.getElementById("testConnection").addEventListener("click", async (event) => {
+      setBusy(event.currentTarget, true);
+      setStatus("Testing SSH connection...");
+      try {
+        await useTypedPasswordIfPresent();
+        setStatus("Testing SSH connection...");
+        const data = await request("/test-connection", { method: "POST" });
+        setStatus(`Connected.\n${JSON.stringify(data, null, 2)}`, "ok");
+      } catch (error) {
+        setStatus(error.message, "error");
+      } finally {
+        setBusy(event.currentTarget, false);
+      }
+    });
+
+    document.getElementById("sendTest").addEventListener("click", async (event) => {
+      setBusy(event.currentTarget, true);
+      setStatus("Sending test document...");
+      try {
+        await useTypedPasswordIfPresent();
+        setStatus("Sending test document...");
+        const data = await request("/send-test", { method: "POST" });
+        setStatus(`Sent.\n${JSON.stringify(data, null, 2)}`, "ok");
+      } catch (error) {
+        setStatus(error.message, "error");
+      } finally {
+        setBusy(event.currentTarget, false);
+      }
+    });
+
+    loadConfig().catch((error) => setStatus(error.message, "error"));
+  </script>
+</body>
+</html>

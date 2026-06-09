@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Send to reMarkable Local",
+  "version": "0.1.0",
+  "description": "Send the current page to a reMarkable 2 over local SSH.",
+  "permissions": ["activeTab", "scripting", "storage", "clipboardWrite"],
+  "host_permissions": ["http://127.0.0.1:*/*", "http://localhost:*/*"],
+  "options_page": "options.html",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Send to reMarkable"
+  }
+}
